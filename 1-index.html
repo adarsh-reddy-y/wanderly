@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wanderly - Intelligent Travel Concierge (prototype)</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#16202a;--mute:#6b7785;--acc:#0f766e;--acc2:#e8f5f3;--line:#e3e8ee;--warn:#b45309}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:#0b3b38;color:#fff;padding:10px 18px;display:flex;align-items:center;gap:12px}
+header b{font-size:17px}header span{opacity:.75;font-size:12px}header button{margin-left:auto}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:7px 12px;cursor:pointer;font-size:13px}
+button.ghost{background:transparent;border:1px solid #ffffff55}
+.layout{display:grid;grid-template-columns:350px 1fr;gap:14px;padding:14px;height:calc(100vh - 50px)}
+.chat{background:var(--card);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line)}
+#log{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.m{padding:8px 11px;border-radius:12px;max-width:92%;white-space:pre-wrap}
+.m.u{align-self:flex-end;background:var(--acc);color:#fff}.m.a{background:#eef2f5}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 8px}.chip{background:var(--acc2);color:var(--acc);border:1px solid #bfe3de;border-radius:99px;padding:4px 10px;font-size:12px;cursor:pointer}
+form{display:flex;gap:6px;padding:10px;border-top:1px solid var(--line)}input,select{font:inherit}
+form input{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px}
+.dash{overflow:auto;display:flex;flex-direction:column;gap:14px;padding-right:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h3{margin:0 0 10px;font-size:14px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.kpi small{color:var(--mute);display:block}.kpi b{font-size:19px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.day{display:grid;grid-template-columns:70px 1fr;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.day:first-of-type{border-top:0}
+.dn{background:var(--acc2);color:var(--acc);border-radius:8px;text-align:center;padding:6px;font-weight:600;height:fit-content}
+.dn small{display:block;font-weight:400}
+.slot{display:flex;gap:8px;margin:2px 0}.slot i{font-style:normal;color:var(--mute);width:62px;flex:none}
+.tag{font-size:11px;background:#eef2f5;border-radius:4px;padding:1px 6px;margin-left:4px;color:var(--mute)}
+.bar{height:8px;border-radius:4px;background:#eef2f5;overflow:hidden;margin:3px 0 8px}.bar div{height:100%}
+.leg{display:flex;justify-content:space-between;padding:5px 0;border-top:1px dashed var(--line)}
+.warn{color:var(--warn)}table{width:100%;border-collapse:collapse}td,th{padding:5px 6px;text-align:left;border-top:1px solid var(--line);font-size:13px}th{color:var(--mute);font-weight:500}
+td.r,th.r{text-align:right}.sel{background:var(--acc2)}
+dialog{border:0;border-radius:12px;max-width:520px;box-shadow:0 10px 40px #0004}dialog label{display:block;margin:8px 0 2px;font-weight:600}dialog input{width:100%;padding:7px;border:1px solid var(--line);border-radius:6px}
+@media(max-width:900px){.layout{grid-template-columns:1fr;height:auto}.kpis{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}}
+</style></head><body>
+<header><b>Wanderly</b><span>Intelligent Travel Concierge &middot; prototype demo (Kerala)</span>
+<button class="ghost" id="setBtn">AI / n8n settings</button></header>
+<div class="layout">
+ <div class="chat"><div id="log"></div>
+  <div class="chips" id="chips"></div>
+  <form id="f"><input id="q" placeholder="Plan a 5-day family trip to Kerala under 50000" autocomplete="off"><button>Send</button></form></div>
+ <div class="dash" id="dash"><div class="card">Ask for a trip on the left. The dashboard fills in with itinerary, budget, map and stays.</div></div>
+</div>
+<dialog id="dlg"><h3>Optional integrations</h3>
+<p style="color:#6b7785">Works fully offline with the built-in planner. Add these for AI mode. Keys stay in this browser tab only (never saved).</p>
+<label>OpenAI API key (understands free-form requests + writes the concierge reply)</label><input id="oak" type="password" placeholder="sk-...">
+<label>OpenAI model</label><input id="omodel" value="gpt-4o-mini">
+<label>n8n webhook URL (POSTs every generated plan: email it, log to Sheets, CRM)</label><input id="n8n" placeholder="https://your-n8n/webhook/wanderly-plan">
+<p><button type="button" onclick="dlg.close()">Done</button></p></dialog>
+<script>
+
+/* ================= DATA (Kerala) ================= */
+const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const KCLIM={hi:[32,33,34,34,33,30,29,29,30,31,31,31],lo:[22,23,25,26,26,24,24,24,24,24,23,22],rain:[2,2,4,8,14,23,24,20,16,17,11,5]}; // coastal normals, rainy days/month
+const AIR={COK:{n:'Kochi Airport (COK)',lat:10.152,lon:76.402},TRV:{n:'Trivandrum Airport (TRV)',lat:8.482,lon:76.920}};
+// stay: base INR/room/night mid tier; hill: temp offset; wet: rain-sensitivity
+const KERALA_D={
+ wayanad:{pen:2,pop:0,al:["wayanad"],n:'Wayanad',lat:11.685,lon:76.132,mult:.95,hill:6,wet:1,tags:{nature:3,adventure:3,wildlife:2,hills:3,relax:2,family:2},blurb:'Misty hills, spice estates, waterfalls',
+  acts:[['Edakkal Caves hike',350,'adventure',1,3],['Banasura Sagar dam & boating',400,'nature',1,2],['Spice plantation walk',300,'culture',1,2],['Soochipara waterfall',100,'nature',1,2],['Tribal heritage village visit',250,'culture',1,2],['Chembra Peak trek',500,'adventure',0,4]]},
+ kochi:{pop:2,al:["cochin","kochi"],n:'Kochi',lat:9.9312,lon:76.2673,mult:1,hill:0,wet:0,tags:{culture:3,food:3,city:3,family:2},blurb:'Fort Kochi heritage, seafood, art',
+  acts:[['Fort Kochi walk & Chinese fishing nets',0,'culture',1,2],['Kathakali + Kalaripayattu show',400,'culture',1,2],['Mattancherry Palace & Jew Town',100,'culture',1,2],['Seafood food trail',900,'food',1,3],['Harbour sunset cruise',350,'relax',1,2],['Lulu / Marine Drive evening',0,'city',1,2]]},
+ munnar:{pop:3,al:["munnar"],n:'Munnar',lat:10.0889,lon:77.0595,mult:1.1,hill:9,wet:1,tags:{hills:3,nature:3,relax:2,couple:3,family:2,adventure:1},blurb:'Tea gardens, cool air, viewpoints',
+  acts:[['Tea museum & plantation walk',150,'nature',1,2],['Eravikulam National Park (Rajamala)',300,'wildlife',1,3],['Mattupetty dam & Echo Point',150,'nature',1,2],['Top Station sunrise viewpoint',100,'nature',1,2],['Jeep safari to Kolukkumalai',1800,'adventure',0,4],['Attukal waterfalls stop',0,'nature',1,1]]},
+ thekkady:{pop:2,al:["thekkady"],n:'Thekkady',lat:9.6025,lon:77.1613,mult:1,hill:5,wet:1,tags:{wildlife:3,nature:3,adventure:2,family:3},blurb:'Periyar reserve, spice farms, boating',
+  acts:[['Periyar lake boat ride',300,'wildlife',1,2],['Spice garden tour',250,'culture',1,2],['Bamboo rafting / jungle trek',1200,'adventure',0,4],['Elephant-spotting nature walk',500,'wildlife',1,3],['Kalaripayattu show',300,'culture',1,1]]},
+ kumarakom:{pop:1,al:["kumarakom"],n:'Kumarakom',lat:9.6177,lon:76.4301,mult:1.2,hill:0,wet:0,tags:{relax:3,backwaters:3,nature:2,couple:3,family:2},blurb:'Quiet backwaters, birds, Ayurveda',
+  acts:[['Vembanad lake canoe ride',500,'backwaters',1,2],['Bird sanctuary morning walk',50,'nature',1,2],['Ayurvedic massage',1500,'relax',0,2],['Village cycling & toddy-free lunch',400,'culture',1,2]]},
+ alleppey:{pop:3,al:["alappuzha","alleppey"],n:'Alleppey',lat:9.4981,lon:76.3388,mult:1.1,hill:0,wet:0,tags:{backwaters:3,relax:3,nature:2,couple:3,family:3,beach:1},blurb:'Houseboats, canals, village life',
+  acts:[['Houseboat cruise (day, lunch incl.)',1500,'backwaters',1,4],['Shikara canal ride',400,'backwaters',1,2],['Alleppey beach & lighthouse',30,'beach',1,2],['Marari beach hammock evening',0,'beach',1,2],['Kuttanad paddy village walk',100,'culture',1,2]]},
+ varkala:{pop:1,al:["varkala"],n:'Varkala',lat:8.7379,lon:76.7163,mult:.9,hill:0,wet:1,tags:{beach:3,relax:3,adventure:2,friends:3,couple:2,food:2},blurb:'Cliff beach, cafes, yoga',
+  acts:[['Papanasam beach & cliff walk',0,'beach',1,2],['Paragliding',3500,'adventure',0,1],['Sunset at Black Beach',0,'beach',1,2],['Janardhana temple & Anjengo fort',50,'culture',1,2],['Yoga session',500,'relax',0,2],['Cliff cafe seafood dinner',800,'food',1,2]]},
+ kovalam:{pop:1,al:["kovalam"],n:'Kovalam',lat:8.4004,lon:76.9787,mult:1.1,hill:0,wet:1,tags:{beach:3,relax:3,family:3,couple:3,food:2},blurb:'Crescent beaches, lighthouse, Ayurveda',
+  acts:[['Lighthouse beach time',0,'beach',1,3],['Surfing / SUP lesson',1200,'adventure',0,2],['Padmanabhaswamy temple visit',0,'culture',1,2],['Vizhinjam fishing-harbour walk',0,'culture',1,2],['Ayurveda spa session',1800,'relax',0,2]]}
+};
+const KORDER=['wayanad','kochi','munnar','thekkady','kumarakom','alleppey','varkala','kovalam'];
+const REGIONS={
+ kerala:{key:'kerala',name:'Kerala',D:KERALA_D,ORDER:KORDER,clim:KCLIM,arr:'COK',dep:(k)=>KERALA_D[k].lat<9.3?'TRV':'COK',bbox:[74.7,77.5,8,13],sea:'Arabian Sea',
+  coast:[[75.0,12.7],[75.2,12.4],[75.4,11.9],[75.6,11.5],[75.8,11.2],[76.0,10.8],[76.15,10.4],[76.25,9.95],[76.33,9.5],[76.5,9.0],[76.65,8.8],[76.85,8.55],[77.0,8.3],[77.12,8.07],[77.3,8.3],[77.2,8.8],[77.25,9.3],[77.3,9.8],[77.2,10.3],[77.0,10.8],[76.7,11.2],[76.5,11.6],[76.4,12.0],[76.0,12.4],[75.5,12.8]]}
+};
+let REG=REGIONS.kerala,D=REG.D,ORDER=REG.ORDER,CLIM=REG.clim;
+function setRegion(key){REG=REGIONS[key]||REGIONS.kerala;D=REG.D;ORDER=REG.ORDER;CLIM=REG.clim;return REG}
+const TIERS={budget:{label:'Budget',room:1500,food:450,perkm:2.1,cab:false,local:350},mid:{label:'Comfort',room:3600,food:850,perkm:13,cab:true,local:500},premium:{label:'Premium',room:8000,food:1700,perkm:19,cab:true,local:800}};
+const INTERESTS={beach:/beach|sea|surf|coast/,hills:/hill|mountain|tea|munnar|coffee|cool/,backwaters:/backwater|houseboat|boat|canal/,wildlife:/wildlife|safari|animal|periyar|bird/,adventure:/advent|trek|hike|thrill|rafting|paraglid/,culture:/cultur|heritage|temple|histor|museum|kathakali|ruins|palace|fort\b/,food:/food|seafood|cuisine|eat|cafe/,relax:/relax|rest|chill|peace|spa|ayurved|honeymoon|calm/,nature:/nature|green|waterfall|scenic/,city:/city|shopping|nightlife/};
+
+/* ================= PARSER ================= */
+const DEFAULT_STATE={region:'kerala',days:5,budget:50000,adults:2,kids:2,type:'family',interests:[],month:new Date().getMonth(),start:null,kidAge:8,tierPref:null,must:[],avoid:[]};
+const num=s=>{s=s.toLowerCase().replace(/[,₹\s]|rs\.?|inr/g,'');let m;if(m=s.match(/^([\d.]+)(k|lakh|lac|l)$/))return Math.round(parseFloat(m[1])*(m[2]=='k'?1e3:1e5));return Math.round(parseFloat(s))||0};
+function parseRules(t,prev){
+ const s={...prev,interests:[...prev.interests],must:[...prev.must],avoid:[...prev.avoid]},l=t.toLowerCase();let m,changed=[];
+ const KR=/kerala|kochi|cochin|munnar|alleppey|alappuzha|thekkady|varkala|kovalam|wayanad|kumarakom|trivandrum|thiruvananthapuram/,KA=/karnataka|bengaluru|bangalore|mysuru|mysore|coorg|kodagu|madikeri|chikmagalur|chikkamagaluru|hampi|gokarna|kabini|nagarhole|badami|aihole|pattadakal|udupi|mangalore|mangaluru|hubli|dandeli/;
+ const UN=/\b(goa|rajasthan|jaipur|udaipur|jodhpur|himachal|manali|shimla|ladakh|leh|kashmir|srinagar|tamil nadu|chennai|ooty|pondicherry|andhra pradesh|hyderabad|telangana|maharashtra|mumbai|pune|gujarat|uttarakhand|rishikesh|sikkim|darjeeling|andaman|delhi|agra|kolkata|bali|thailand|dubai|singapore|europe|paris|london|maldives|sri lanka|nepal|vietnam|japan|bangkok)\b/;
+ const l2=l.replace(/\b(from|leaving|starting from|starting at|flying from|based in|out of)\s+(bengaluru|bangalore|blr|mumbai|delhi|chennai|hyderabad|pune|kochi|cochin)\b/g,' ');
+ const kr=KR.exec(l2),ka=KA.exec(l2);let reg='kerala';
+ if(!kr){const un=UN.exec(l2)||ka;if(un)return{s:prev,changed:[],unsupported:un[0]}}
+ s.region=reg;setRegion(reg);
+ if(m=l.match(/(\d+)\s*[- ]?\s*(day|night)/)){s.days=+m[1]+(m[2]=='night'?1:0);changed.push('duration')}
+ else if(m=l.match(/(a )?(weekend)/)){s.days=3;changed.push('duration')}
+ else if(m=l.match(/(a|one) week/)){s.days=7;changed.push('duration')}
+ if(m=l.match(/(?:under|below|within|budget(?: of)?|upto|up to|max|around|about|rs\.?|₹|inr)\s*(?:of\s*)?(?:rs\.?|₹|inr)?\s*([\d,.]+\s*(?:k|lakh|lac|l)?)/)){const b=num(m[1]);if(b>2000){s.budget=b;changed.push('budget')}}
+ else if(m=l.match(/([\d,.]+\s*(?:k|lakh|lac))\b/)){s.budget=num(m[1]);changed.push('budget')}
+ if(/cheaper|reduce (the )?cost|cut cost|lower budget|save money/.test(l)){s.budget=Math.round(s.budget*.85/500)*500;changed.push('budget')}
+ if(/more budget|increase budget|splurge|upgrade|luxur/.test(l)){s.tierPref='premium';changed.push('stay tier')}
+ if(/\bbudget (stay|hotel)|cheapest|backpack|hostel/.test(l)){s.tierPref='budget';changed.push('stay tier')}
+ if(m=l.match(/(\d+)\s*(adults?|people|persons|pax|of us|friends)/)){s.adults=+m[1];s.kids=0;changed.push('travellers')}
+ if(m=l.match(/(\d+)\s*(kids?|child|children)/)){s.kids=+m[1];changed.push('travellers')}
+ if(/family|kids|children|parents/.test(l)){s.type='family';if(!/(\d+)\s*(adults?|people|persons|pax)/.test(l)){if(!/\d+\s*(kids?|children)/.test(l)&&prev.type!='family'){s.adults=2;s.kids=2}}changed.push('travellers')}
+ else if(/couple|honeymoon|anniversary|wife|husband|girlfriend|boyfriend/.test(l)){s.type='couple';s.adults=2;s.kids=0;changed.push('travellers')}
+ else if(/solo|alone|myself/.test(l)){s.type='solo';s.adults=1;s.kids=0;changed.push('travellers')}
+ else if(/friends|group|gang|buddies/.test(l)){s.type='friends';if(s.adults<3)s.adults=4;s.kids=0;changed.push('travellers')}
+ for(const mi of MONTHS.map(x=>x.toLowerCase())){const mm=l.match(new RegExp('\\b'+mi+'(?:uary|ruary|ch|il|e|y|ust|tember|ober|ember)?\\b'));if(mm&&!/may i|may be/.test(l)||(mi=='may'&&/in may/.test(l))){if(mm){s.month=MONTHS.findIndex(x=>x.toLowerCase()==mi);changed.push('month')}break}}
+ if(/monsoon/.test(l)){s.month=7;changed.push('month')}if(/summer/.test(l)){s.month=4;changed.push('month')}if(/winter|christmas|new year/.test(l)){s.month=11;changed.push('month')}
+ const add=[];for(const k in INTERESTS)if(INTERESTS[k].test(l))add.push(k);
+ if(/\b(no|without|skip|avoid)\s+(adventure|trek|beach|hills?)/.test(l)){const w=l.match(/\b(?:no|without|skip|avoid)\s+(adventure|trek|beach|hills?)/)[1];const k=w.startsWith('trek')?'adventure':w.startsWith('hill')?'hills':w;s.avoid.push(k);s.interests=s.interests.filter(x=>x!=k);const i=add.indexOf(k);if(i>=0)add.splice(i,1);changed.push('interests')}
+ if(add.length){const reset=/instead|only|change/.test(l);s.interests=reset?add:[...new Set([...s.interests,...add])];changed.push('interests')}
+ for(const k in D){const als=D[k].al||[k];const hitA=als.find(a=>l.includes(a));if(hitA){const before=l.split(hitA)[0];if(!s.must.includes(k)&&!/\b(no|skip|without|avoid)\s+(the\s+)?$/.test(before))s.must.push(k);changed.push('stops')}}
+ return{s,changed:[...new Set(changed)]}}
+
+/* ================= PLANNER ENGINE ================= */
+const hav=(a,b)=>{const R=6371,r=x=>x*Math.PI/180,dl=r(b.lat-a.lat),dn=r(b.lon-a.lon),h=Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+const road=(a,b)=>Math.round(hav(a,b)*1.35);
+const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+function weather(k,month){const d=D[k];return{hi:CLIM.hi[month]-d.hill,lo:CLIM.lo[month]-d.hill*1.1,rain:Math.min(30,CLIM.rain[month]+(d.wet?2:0)+((month>=5&&month<=8)?(d.mon||0):0)),rainy:CLIM.rain[month]+((month>=5&&month<=8)?(d.mon||0):0)>=16}}
+function score(k,s){const d=D[k];let sc=0;for(const i of s.interests)sc+=(d.tags[i]||0)*2;if(s.type&&d.tags[s.type])sc+=d.tags[s.type];if(s.kids&&!d.tags.family)sc-=1;
+ for(const a of s.avoid)sc-=(d.tags[a]||0)*3;const w=weather(k,s.month);if(w.rainy&&d.wet)sc-=2;if(s.month>=5&&s.month<=8&&d.hill>5)sc-=1;
+ if(s.month>=5&&s.month<=8&&k=='alleppey')sc+=1;if(s.interests.length==0)sc+=d.pop||0;sc-=d.pen||0;return sc}
+function pickStops(s){
+ let maxN=s.days<=2?1:s.days<=4?2:s.days<=6?3:4;if(REG.far)maxN=s.days<=3?1:s.days<=5?2:s.days<=8?3:4;
+ let n=Math.min(maxN,Math.max(1,Math.round(s.days/2)));if(s.must.length>=2)n=s.must.length;
+ let picks=[...new Set(s.must)];
+ if(REG.far){const pool=Object.keys(D).filter(k=>!picks.includes(k));
+  while(picks.length<n&&pool.length){let best=null,bs=-1e9;for(const k of pool){const near=picks.length?Math.min(...picks.map(p=>hav(D[p],D[k]))):hav(AIR[REG.arr],D[k])*0.5;const v=score(k,s)-near/110;if(v>bs){bs=v;best=k}}picks.push(best);pool.splice(pool.indexOf(best),1)}
+  picks=picks.slice(0,Math.max(n,s.must.length));
+  // order by shortest road path airport -> stops -> airport
+  const perms=(a)=>a.length<2?[a]:a.flatMap((x,i)=>perms([...a.slice(0,i),...a.slice(i+1)]).map(r=>[x,...r]));
+  let bestP=picks,bd=1e9;for(const p of perms(picks)){let d=hav(AIR[REG.arr],D[p[0]]);for(let i=1;i<p.length;i++)d+=hav(D[p[i-1]],D[p[i]]);d+=hav(D[p[p.length-1]],AIR[REG.dep(p[p.length-1])]);if(d<bd){bd=d;bestP=p}}
+  return bestP}
+ const ranked=Object.keys(D).filter(k=>!picks.includes(k)).sort((a,b)=>score(b,s)-score(a,s));
+ for(const k of ranked){if(picks.length>=n)break;picks.push(k)}picks=picks.slice(0,Math.max(n,s.must.length));
+ return picks.sort((a,b)=>ORDER.indexOf(a)-ORDER.indexOf(b))}
+function cost(s,stops,tierKey){
+ const T=TIERS[tierKey],pax=s.adults+s.kids,rooms=Math.max(1,Math.ceil((s.adults+(s.kids>2?s.kids-2:0))/2)),kidF=.6;
+ const base=Math.floor(s.days/stops.length);let extra=s.days-base*stops.length;
+ const ranked=[...stops].sort((a,b)=>score(b,s)-score(a,s));const alloc={};stops.forEach(k=>alloc[k]=base);for(const k of ranked){if(extra>0){alloc[k]++;extra--}}
+ const nights={};stops.forEach((k,i)=>nights[k]=alloc[k]-(i==stops.length-1?1:0));
+ const stay=stops.map(k=>({k,nights:nights[k],rate:Math.round(T.room*D[k].mult/50)*50,total:nights[k]*Math.round(T.room*D[k].mult/50)*50*rooms}));
+ const food=Math.round(T.food*(s.adults+s.kids*kidF)*s.days);
+ // transport legs
+ const dep=REG.dep(stops[stops.length-1]);const nodes=[{id:REG.arr,...AIR[REG.arr]},...stops.map(k=>({id:k,...D[k]})),{id:dep,...AIR[dep]}];
+ const legs=[];for(let i=0;i<nodes.length-1;i++){const a=nodes[i],b=nodes[i+1];if(a.id==b.id)continue;const km=road(a,b);const hrs=km/42;
+  const car=Math.round(km*TIERS.mid.perkm+300),suv=Math.round(km*TIERS.premium.perkm+500),bus=Math.round(km*2.1*(s.adults+s.kids*.5)+60*pax);
+  legs.push({from:a.n||a.id,to:b.n||b.id,km,hrs,opts:{budget:{mode:'KSRTC / shared + auto',cost:bus},mid:{mode:'Private cab (sedan/Innova)',cost:car},premium:{mode:'Private SUV with driver',cost:suv}}})}
+ const transport=legs.reduce((a,l)=>a+l.opts[tierKey].cost,0)+T.local*s.days;
+ const act=[];const used=new Set();const plan=[];let dayNo=1;const prevLoc='COK';
+ stops.forEach((k,si)=>{const d=D[k];const w=weather(k,s.month);
+  let pool=d.acts.map((a,ix)=>({n:a[0],c:a[1],t:a[2],kid:a[3],h:a[4],ix})).filter(a=>!(s.kids&&!a.kid)).filter(a=>!(w.rainy&&/trek|hike|rafting|paraglid|Chembra|Top Station|climb|Bouldering|jeep ride/i.test(a.n)));
+  pool.forEach(a=>a.sc=(s.interests.includes(a.t)?3:0)+(s.avoid.includes(a.t)?-5:0)+(a.c==0?.6:0)+(8-a.ix)*.1);pool.sort((a,b)=>b.sc-a.sc);
+  for(let i=0;i<alloc[k];i++){const first=i==0;const lastDay=dayNo==s.days;const slots=[];
+   if(first){const leg=legs.find(l=>l.to==d.n);if(leg)slots.push({t:'Travel',txt:`${leg.from} → ${d.n} (${leg.km} km, ~${leg.hrs.toFixed(1)} h by road)`,c:0,kind:'move'})}
+   const want=(first&&slots.length?1:2)+(lastDay?-1:0);const pickA=[];
+   while(pickA.length<want&&pool.length){pickA.push(pool.shift())}
+   const names=['Morning','Afternoon','Evening'];const sl=first&&slots.length?['Afternoon']:['Morning','Afternoon'];
+   pickA.forEach((a,j)=>{slots.push({t:sl[j]||'Evening',txt:a.n,c:a.c*(a.t=='adventure'||a.c>=1500?pax:s.adults+s.kids*.5),kind:a.t,tag:a.c?inr(a.c)+' pp':'Free'});act.push(a)});
+   if(!pickA.length)slots.push({t:'Afternoon',txt:'Free time & local markets',c:0,kind:'relax'});
+   if(lastDay){const lg=legs[legs.length-1];slots.push({t:'Departure',txt:`Transfer to ${lg.to} for flight/train (${lg.km} km)`,c:0,kind:'move'})}
+   if(si==0&&i==0)slots.unshift({t:'Arrive',txt:`Land at ${AIR[REG.arr].n}`,c:0,kind:'move'});
+   plan.push({day:dayNo++,loc:d.n,k,slots,w})}});
+ const activities=plan.reduce((a,p)=>a+p.slots.reduce((b,x)=>b+(x.c||0),0),0);
+ const sub=stay.reduce((a,x)=>a+x.total,0)+food+transport+activities,cont=Math.round(sub*.07);
+ return{tier:tierKey,stops,alloc,stay,rooms,food,transport,activities:Math.round(activities),contingency:cont,total:Math.round(sub+cont),legs,plan,pax}}
+function makePlan(s){setRegion(s.region);let stops=pickStops(s);const tiers=['premium','mid','budget'];const res={};let chosen=null,notes=[];
+ for(let tries=0;tries<3&&!chosen;tries++){for(const t of tiers)res[t]=cost(s,stops,t);
+  const order=s.tierPref?[s.tierPref,...tiers.filter(x=>x!=s.tierPref)]:tiers;chosen=order.find(t=>res[t].total<=s.budget)||null;
+  if(!chosen&&stops.length>1){const ranked=[...stops].filter(x=>!s.must.includes(x)).sort((a,b)=>score(a,s)-score(b,s));if(!ranked.length)break;notes.push(`Even Budget stays exceed ${inr(s.budget)} with ${stops.length} stops, so I dropped ${D[ranked[0]].n} to cut travel.`);stops=stops.filter(x=>x!=ranked[0])}}
+ let over=false;if(!chosen){chosen='budget';over=true}
+ const p=res[chosen];const wx=p.plan.map(x=>x.w);if(wx.some(w=>w.rainy))notes.push(`${MONTHS[s.month]} is rainy season in ${REG.name}. I removed trek-type activities and favoured backwater and culture days. Carry rain gear.`);
+ if(s.kids)notes.push('Kid-friendly filter applied: no activities flagged unsuitable for children.');
+ const spare=s.budget-p.total;if(!over&&chosen!=='premium'&&spare>0&&res[tiers[tiers.indexOf(chosen)-1]])notes.push(`You have ${inr(spare)} spare. ${TIERS[tiers[tiers.indexOf(chosen)-1]].label} stays would cost ${inr(res[tiers[tiers.indexOf(chosen)-1]].total-p.total)} more.`);
+ if(over)notes.push(`Budget is tight: the cheapest realistic plan is ${inr(p.total)}, ${inr(p.total-s.budget)} over. Consider fewer days or a cheaper month.`);
+ return{s:{...s},chosen,all:res,p,notes,over}}
+
+/* ================= RENDER ================= */
+const COL={stay:'#0f766e',food:'#d97706',transport:'#2563eb',activities:'#9333ea',contingency:'#94a3b8'};
+function donut(p){const parts=[['stay',p.stay.reduce((a,x)=>a+x.total,0)],['food',p.food],['transport',p.transport],['activities',p.activities],['contingency',p.contingency]];const tot=parts.reduce((a,x)=>a+x[1],0)||1;let a0=-Math.PI/2,out='';
+ parts.forEach(([k,v])=>{const a1=a0+v/tot*2*Math.PI,lg=a1-a0>Math.PI?1:0,R=70,r=44,cx=80,cy=80;const p1=[cx+R*Math.cos(a0),cy+R*Math.sin(a0)],p2=[cx+R*Math.cos(a1),cy+R*Math.sin(a1)],p3=[cx+r*Math.cos(a1),cy+r*Math.sin(a1)],p4=[cx+r*Math.cos(a0),cy+r*Math.sin(a0)];
+  out+=`<path d="M${p1} A${R} ${R} 0 ${lg} 1 ${p2} L${p3} A${r} ${r} 0 ${lg} 0 ${p4}Z" fill="${COL[k]}"/>`;a0=a1});
+ const rows=parts.map(([k,v])=>`<div style="display:flex;justify-content:space-between;gap:14px"><span><span style="display:inline-block;width:10px;height:10px;background:${COL[k]};border-radius:2px"></span> ${k[0].toUpperCase()+k.slice(1)}</span><b>${inr(v)}</b></div>`).join('');
+ return`<div style="display:flex;gap:18px;align-items:center"><svg width="160" height="160" viewBox="0 0 160 160">${out}<text x="80" y="76" text-anchor="middle" font-size="11" fill="#6b7785">Total</text><text x="80" y="94" text-anchor="middle" font-size="14" font-weight="700">${inr(p.total)}</text></svg><div style="flex:1">${rows}</div></div>`}
+function mapSvg(p){const W=420,H=620,bb=REG.bbox,x=lon=>(lon-bb[0])/(bb[1]-bb[0])*W,y=lat=>(bb[3]-lat)/(bb[3]-bb[2])*H*0.98;
+ const coast=REG.coast;
+ const path=coast.map(c=>x(c[0]).toFixed(1)+','+y(c[1]).toFixed(1)).join(' ');
+ const dep=REG.dep(p.stops[p.stops.length-1]);const pts=[{...AIR[REG.arr],id:REG.arr,air:1},...p.stops.map(k=>({...D[k],id:k})),{...AIR[dep],id:dep,air:1}].filter((q,ix,a)=>!(ix>0&&q.air&&a[ix-1].air&&a[ix-1].id==q.id)).filter((q,ix,a)=>!(q.air&&ix==a.length-1&&a.slice(0,-1).some(z=>z.air&&z.id==q.id)));
+ const line=pts.map(q=>x(q.lon).toFixed(1)+','+y(q.lat).toFixed(1)).join(' ');
+ let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="background:#e6f1fa;border-radius:10px"><text x="14" y="26" fill="#7b92a8" font-size="12">Arabian Sea</text><polygon points="${path}" fill="#e9efe0" stroke="#9bb08a" stroke-width="1.5"/><polyline points="${line}" fill="none" stroke="#0f766e" stroke-width="3" stroke-dasharray="7 5"/>`;
+ const boxes=[];const hit=(b)=>boxes.some(o=>b.x<o.x+o.w&&b.x+b.w>o.x&&b.y<o.y+o.h&&b.y+b.h>o.y);
+ const items=[];pts.forEach(q=>items.push({q,sel:!q.air,air:!!q.air,fs:q.air?10:12}));
+ Object.keys(D).forEach(k=>{if(!p.stops.includes(k))items.push({q:{...D[k],id:k},sel:false,air:false,fs:10,dot:1})});
+ items.forEach(it=>{const cx=x(it.q.lon),cy=y(it.q.lat),r=it.sel?12:it.air?7:5;boxes.push({x:cx-r,y:cy-r,w:2*r,h:2*r})});
+ const draw=[];
+ [items.filter(i=>i.sel),items.filter(i=>i.air),items.filter(i=>i.dot)].forEach(g=>g.forEach(it=>{const q=it.q,cx=x(q.lon),cy=y(q.lat),lab=it.air?q.id:q.n,w=lab.length*(it.fs*.58)+4,hh=it.fs+3,r=it.sel?12:it.air?7:5,gap=r+4;
+  const cands=[[cx+gap,cy-hh/2,'start'],[cx-gap-w,cy-hh/2,'end'],[cx-w/2,cy-r-hh-2,'mid'],[cx-w/2,cy+r+2,'mid'],[cx+gap,cy-hh-r,'start'],[cx-gap-w,cy-hh-r,'end'],[cx+gap,cy+r-2,'start'],[cx-gap-w,cy+r-2,'end']];
+  for(const c of cands){const bx={x:c[0],y:c[1],w,h:hh};if(bx.x<2||bx.x+w>W-2)continue;if(!hit(bx)){boxes.push(bx);draw.push([lab,c[0]+(c[2]=='start'?0:c[2]=='end'?w:w/2),c[1]+hh-3,c[2],it]);return}}
+  if(it.sel){const c=cands[0];draw.push([lab,c[0],c[1]+hh-3,'start',it])}}));
+ items.forEach(it=>{const cx=x(it.q.lon),cy=y(it.q.lat);if(it.dot)s+=`<circle cx="${cx}" cy="${cy}" r="4" fill="#b8c4cf"/>`;else if(it.air)s+=`<rect x="${cx-6}" y="${cy-6}" width="12" height="12" fill="#334155" rx="2"/>`;else{const n=p.stops.indexOf(it.q.id)+1;s+=`<circle cx="${cx}" cy="${cy}" r="11" fill="#0f766e"/><text x="${cx}" y="${cy+4}" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">${n}</text>`}});
+ draw.forEach(([lab,tx,ty,anc,it])=>{s+=`<text x="${tx}" y="${ty}" text-anchor="${anc=='mid'?'middle':anc}" font-size="${it.fs}" ${it.sel?'font-weight="600" fill="#0b3b38"':it.air?'fill="#334155"':'fill="#8796a5"'}>${lab}</text>`});
+ return s+'</svg>'}
+function render(r){setRegion(r.s.region);const{s,p,chosen}=r,T=TIERS[chosen],pax=s.adults+s.kids;
+ const left=s.budget-p.total,wAvg=p.plan[0].w;
+ const stops=p.stops.map(k=>D[k].n).join(' → ');
+ const kp=(a,b,c='')=>`<div class="kpi"><small>${a}</small><b ${c}>${b}</b></div>`;
+ let h=`<div class="kpis">${kp('Estimated total',inr(p.total))}${kp('Per person',inr(p.total/pax))}${kp(left>=0?'Under budget by':'Over budget by',inr(Math.abs(left)),left<0?'class="warn"':'')}${kp('Trip',s.days+' days · '+pax+' travellers')}${kp(MONTHS[s.month]+' weather',Math.round(wAvg.hi)+'°/'+Math.round(wAvg.lo)+'° · '+wAvg.rain+' rainy days')}</div>`;
+ if(r.notes.length)h+=`<div class="card"><h3>Concierge notes</h3>${r.notes.map(n=>'<div>• '+n+'</div>').join('')}</div>`;
+ h+=`<div class="two"><div class="card"><h3>Destination map · ${stops}</h3>${mapSvg(p)}</div><div style="display:flex;flex-direction:column;gap:14px"><div class="card"><h3>Budget breakdown</h3>${donut(p)}<div style="color:#6b7785;margin-top:8px;font-size:12px">Stay tier: <b>${T.label}</b> · ${p.rooms} room${p.rooms>1?'s':''} · contingency 7% included · flights not included</div></div>
+ <div class="card"><h3>Stay & budget tiers compared</h3><table><tr><th>Tier</th><th class="r">Total</th><th class="r">Fits ${inr(s.budget)}?</th></tr>${['budget','mid','premium'].map(t=>`<tr class="${t==chosen?'sel':''}"><td>${TIERS[t].label}${t==chosen?' ✓':''}</td><td class="r">${inr(r.all[t].total)}</td><td class="r">${r.all[t].total<=s.budget?'Yes':'No'}</td></tr>`).join('')}</table></div></div></div>`;
+ h+=`<div class="card"><h3>Itinerary timeline</h3>${p.plan.map(d=>`<div class="day"><div class="dn">Day ${d.day}<small>${d.loc}</small></div><div>${d.slots.map(sl=>`<div class="slot"><i>${sl.t}</i><span>${sl.txt}${sl.tag?`<span class="tag">${sl.tag}</span>`:''}</span></div>`).join('')}<div style="color:#6b7785;font-size:12px;margin-top:3px">${Math.round(d.w.hi)}°C / ${Math.round(d.w.lo)}°C · ${d.w.rainy?'rain likely':'mostly dry'}</div></div></div>`).join('')}</div>`;
+ h+=`<div class="two"><div class="card"><h3>Stay recommendations (${T.label})</h3>${p.stay.map(x=>`<div class="leg"><span><b>${D[x.k].n}</b> · ${x.nights} night${x.nights==1?'':'s'}<br><span style="color:#6b7785">${D[x.k].blurb}</span></span><span style="text-align:right">${inr(x.rate)}/room/night<br><b>${inr(x.total)}</b></span></div>`).join('')}<div style="color:#6b7785;font-size:12px;margin-top:6px">Rates are indicative market ranges per room-night. Live inventory plugs in via a hotel API.</div></div>
+ <div class="card"><h3>Transport options</h3>${p.legs.map(l=>`<div style="margin-bottom:8px"><b>${l.from.replace(/ \(.*/,'')} → ${l.to.replace(/ \(.*/,'')}</b> · ${l.km} km · ~${l.hrs.toFixed(1)} h${['budget','mid','premium'].map(t=>`<div class="leg" style="${t==chosen?'font-weight:600;background:#e8f5f3':''}"><span>${l.opts[t].mode}</span><span>${inr(l.opts[t].cost)}</span></div>`).join('')}</div>`).join('')}</div></div>`;
+ return h}
+
+
+function summary(r){const{s,p,chosen}=r;setRegion(s.region);return `Here is a ${s.days}-day ${s.type} plan in ${REG.name} for ${s.adults+s.kids} (${MONTHS[s.month]}): ${p.stops.map((k)=>D[k].n).join(' → ')}.\nEstimated ${inr(p.total)} on ${TIERS[chosen].label} stays${r.over?' (over your budget)':', '+inr(s.budget-p.total)+' under '+inr(s.budget)}.\nTry: "make it cheaper", "add a beach", "switch to couple", "make it 7 days".`}
+/* ================= AI PARSER (optional, needs OpenAI key) ================= */
+async function parseAI(t,prev,key,model){
+ const sys='Extract trip parameters for a Kerala (India) trip planner. Merge with the previous state. Reply ONLY JSON: {"days":int,"budget":int INR total,"adults":int,"kids":int,"type":"family|couple|solo|friends","interests":[beach,hills,backwaters,wildlife,adventure,culture,food,relax,nature,city],"month":0-11 or null,"tierPref":"budget|mid|premium|null","avoid":[interest names]}. Previous state: '+JSON.stringify(prev);
+ const r=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({model,response_format:{type:'json_object'},messages:[{role:'system',content:sys},{role:'user',content:t}]})});
+ if(!r.ok)throw new Error('OpenAI '+r.status);const j=JSON.parse((await r.json()).choices[0].message.content);
+ const ok=['days','budget','adults','kids','type','interests','month','tierPref','avoid'];const s={...prev};for(const k of ok){if(j[k]!==null&&j[k]!==undefined)s[k]=j[k]}return s}
+/* ================= CHAT ================= */
+const $=id=>document.getElementById(id);
+const log=$('log');let S=JSON.parse(JSON.stringify(DEFAULT_STATE));
+const COVER='Right now I plan Kerala trips only (Kochi, Munnar, Thekkady, Kumarakom, Alleppey, Varkala, Kovalam, Wayanad).';
+function say(t,c){const d=document.createElement('div');d.className='m '+c;d.textContent=t;log.appendChild(d);log.scrollTop=1e9;return d}
+async function handle(t){
+ say(t,'u');const key=$('oak').value.trim();
+ const res=parseRules(t,S);
+ if(res.unsupported){const p=res.unsupported[0].toUpperCase()+res.unsupported.slice(1);say('I cannot plan '+p+' yet. '+COVER+' Want a Kerala trip instead?','a');return}
+  let s=res.s;
+ if(key){try{const reg=s.region,must=s.must;s=await parseAI(t,{...s},key,$('omodel').value);s.region=reg;s.must=must}catch(e){say('AI parse failed ('+e.message+'), using built-in parser.','a')}}
+ S=s;S.days=Math.max(2,Math.min(14,S.days));S.budget=Math.max(3000,S.budget);
+ const r=makePlan(S);$('dash').innerHTML=render(r);
+ let txt=summary(r);
+ if(key){try{const rr=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({model:$('omodel').value,messages:[{role:'system',content:'You are a warm, concise travel concierge. In 3-4 sentences explain this plan to the traveller, why these stops fit, and one honest caveat. No lists.'},{role:'user',content:JSON.stringify({request:t,state:S,stops:r.p.stops,tier:r.chosen,total:r.p.total,notes:r.notes})}]})});if(rr.ok)txt=(await rr.json()).choices[0].message.content+'\n\n'+summary(r).split('\n').slice(1).join('\n')}catch(e){}}
+ say(txt,'a');
+ const hook=$('n8n').value.trim();if(hook){try{await fetch(hook,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request:t,params:S,total:r.p.total,tier:r.chosen,stops:r.p.stops,itinerary:r.p.plan.map(d=>({day:d.day,loc:d.loc,slots:d.slots.map(x=>x.t+': '+x.txt)}))})});say('Plan sent to your n8n workflow.','a')}catch(e){say('n8n webhook failed: '+e.message,'a')}}}
+$('f').onsubmit=e=>{e.preventDefault();const v=$('q').value.trim();if(v){$('q').value='';handle(v)}};
+['Plan a 5-day family trip to Kerala under ₹50,000','4 friends, 4 days, beaches and adventure, under 40k in January','Weekend in Munnar for a couple, relax, under ₹25,000','Honeymoon in Kerala for a week in December, backwaters and relax, budget 1.2 lakh','Make it cheaper','Add wildlife','3 day trip to Goa under 20000'].forEach(t=>{const c=document.createElement('span');c.className='chip';c.textContent=t;c.onclick=()=>handle(t);$('chips').appendChild(c)});
+$('setBtn').onclick=()=>$('dlg').showModal();
+say('Hi, I am Wanderly. Tell me how long (Kerala trips for now), who is travelling, your budget and what you enjoy. Then keep refining it in chat ("make it cheaper", "add beach", "switch to couple").','a');
+if(location.hash=='#demo')handle('Plan a 5-day family trip to Kerala under ₹50,000');
+if(location.hash=='#demo2')handle('3 day trip to Goa under 20000');
+</script></body></html>
